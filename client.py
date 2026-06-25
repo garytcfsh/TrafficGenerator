@@ -4,8 +4,8 @@ import socket
 import time
 from pathlib import Path
 
-HOST = "127.0.0.1"
-PORT = 5001
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 5001
 CHUNK = 64 * 1024
 MAX_SEND_SPIN = 0.0
 
@@ -102,6 +102,17 @@ def main():
     )
     parser.add_argument("csv_path", type=Path, help="Path to traffic profile CSV")
     parser.add_argument(
+        "--host",
+        default=DEFAULT_HOST,
+        help=f"Server host/IP. Default: {DEFAULT_HOST}",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=DEFAULT_PORT,
+        help=f"Server TCP port. Default: {DEFAULT_PORT}",
+    )
+    parser.add_argument(
         "--loop",
         type=parse_bool,
         default=False,
@@ -112,8 +123,8 @@ def main():
     profile = load_profile(args.csv_path)
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.connect((HOST, PORT))
-        print(f"Connected to {HOST}:{PORT}")
+        sock.connect((args.host, args.port))
+        print(f"Connected to {args.host}:{args.port}")
 
         round_idx = 1
         while True:

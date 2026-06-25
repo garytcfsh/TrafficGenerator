@@ -15,14 +15,29 @@ This project is a minimal Python client/server traffic generator for CSV-driven 
 python server.py
 ```
 
+Custom bind host/port:
+```bash
+python server.py --interface 0.0.0.0 --port 65533
+```
+
 ### Run the client once
 ```bash
 python client.py traffic_profile.csv
 ```
 
+Connect to a remote server host/port:
+```bash
+python client.py traffic_profile.csv --host 192.168.1.10 --port 65533
+```
+
 ### Run the client in loop mode
 ```bash
 python client.py traffic_profile.csv --loop true
+```
+
+Loop mode with remote host/port:
+```bash
+python client.py traffic_profile.csv --host 192.168.1.10 --port 65533 --loop true
 ```
 
 Stop loop mode with `Ctrl+C`.

@@ -1,19 +1,36 @@
+import argparse
 import socket
 import time
 from collections import defaultdict
 
-HOST = "0.0.0.0"
-PORT = 5001
+DEFAULT_INTERFACE = "0.0.0.0"
+DEFAULT_PORT = 5001
 CHUNK = 64 * 1024
 
 def main():
+    parser = argparse.ArgumentParser(
+        description="Receive traffic and print per-second throughput."
+    )
+    parser.add_argument(
+        "--interface",
+        default=DEFAULT_INTERFACE,
+        help=f"Bind interface/IP. Default: {DEFAULT_INTERFACE}",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=DEFAULT_PORT,
+        help=f"Bind TCP port. Default: {DEFAULT_PORT}",
+    )
+    args = parser.parse_args()
+
     totals = defaultdict(int)
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        s.bind((HOST, PORT))
+        s.bind((args.interface, args.port))
         s.listen(1)
-        print(f"Listening on {HOST}:{PORT} ...")
+        print(f"Listening on {args.interface}:{args.port} ...")
 
         conn, addr = s.accept()
         with conn:
