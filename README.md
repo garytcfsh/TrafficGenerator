@@ -49,44 +49,30 @@ second,target_mbps
 
 ## Usage
 
-### Start the server
+### Server Parameters
+- `--interface`: bind server listening interface/IP (default: `0.0.0.0`)
+- `--port`: server listening TCP port (default: `5001`)
+
+### Client Parameters
+- `csv_path`: CSV profile path (required)
+- `--host`: server IP/hostname (default: `127.0.0.1`)
+- `--port`: server TCP port (default: `5001`)
+- `--interface`: local outbound interface/IP for client (optional)
+- `--loop`: repeat profile continuously (`true`/`false`, default: `false`)
+- `--streams`: parallel TCP streams (default: `1`)
+
+### Complete Example
+Server (PC-A):
 ```bash
-python server.py
+python server.py --interface 192.168.0.248 --port 65533
 ```
 
-Custom bind host/port:
+Client (PC-B):
 ```bash
-python server.py --interface 0.0.0.0 --port 65533
+python client.py .local/performance.csv --interface 192.168.0.67 --host 192.168.0.248 --port 65533 --loop true --streams 4
 ```
 
-### Run the client once
-```bash
-python client.py traffic_profile.csv
-```
+Press `Ctrl+C` to stop.
 
-Connect to a remote server host/port:
-```bash
-python client.py traffic_profile.csv --host 192.168.1.10 --port 65533
-```
-
-Choose client outbound interface/IP:
-```bash
-python client.py traffic_profile.csv --interface 192.168.0.248 --host 192.168.0.10 --port 65533
-```
-
-### Run the client in loop mode
-```bash
-python client.py traffic_profile.csv --loop true
-```
-
-Loop mode with remote host/port:
-```bash
-python client.py traffic_profile.csv --host 192.168.1.10 --port 65533 --loop true
-```
-
-Loop mode with specific outbound interface:
-```bash
-python client.py traffic_profile.csv --interface 192.168.0.248 --host 192.168.0.10 --port 65533 --loop true
-```
-
-Stop loop mode with `Ctrl+C`.
+## Note
+`--streams` (multiple streams) is not fully tested yet.

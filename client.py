@@ -1,13 +1,16 @@
 import csv
 import argparse
 import socket
+import threading
 import time
 from pathlib import Path
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 5001
 DEFAULT_INTERFACE = None
-CHUNK = 64 * 1024
+DEFAULT_STREAMS = 1
+CHUNK = 1024 * 1024
+SOCKET_BUFFER = 4 * 1024 * 1024
 MAX_SEND_SPIN = 0.0
 
 
@@ -41,26 +44,18 @@ def load_profile(csv_path):
     profile.sort(key=lambda x: x[0])
     return profile
 
-def send_limited(sock, target_mbps, sec_start, sec_end):
-    target_bytes = int(target_mbps * 1_000_000 / 8)
+def send_limited_bytes(sock, target_bytes, sec_end):
     sent = 0
     payload = b"x" * CHUNK
 
     while sent < target_bytes:
-        now = time.perf_counter()
-        if now >= sec_end:
+        if time.perf_counter() >= sec_end:
             break
 
         remain_bytes = target_bytes - sent
         to_send = min(CHUNK, remain_bytes)
         sock.sendall(payload[:to_send])
         sent += to_send
-
-        elapsed = now - sec_start
-        if elapsed > 0:
-            expected_sent = int(target_bytes * elapsed)
-            if sent > expected_sent:
-                time.sleep(0.001)
 
     return sent
 
@@ -75,8 +70,37 @@ def send_unlimited(sock, sec_end):
     return sent
 
 
-def run_profile_once(sock, profile):
+def send_interval(sock, sec_end, target_bytes):
+    if target_bytes is None:
+        return send_unlimited(sock, sec_end)
+    if target_bytes <= 0:
+        return 0
+    return send_limited_bytes(sock, target_bytes, sec_end)
+
+
+def worker_send(index, sock, sec_end, target_bytes, results, errors):
+    try:
+        results[index] = send_interval(sock, sec_end, target_bytes)
+    except Exception as exc:
+        errors[index] = exc
+
+
+def create_connected_sockets(args):
+    sockets = []
+    for _ in range(args.streams):
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, SOCKET_BUFFER)
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        if args.interface:
+            sock.bind((args.interface, 0))
+        sock.connect((args.host, args.port))
+        sockets.append(sock)
+    return sockets
+
+
+def run_profile_once(sockets, profile):
     test_start = time.perf_counter()
+    stream_count = len(sockets)
 
     for sec, target_mbps in profile:
         sec_start = test_start + (sec - 1)
@@ -86,21 +110,41 @@ def run_profile_once(sock, profile):
             time.sleep(0.0005)
 
         if target_mbps is None:
-            sent = send_unlimited(sock, sec_end)
             mode = "unlimited"
-            actual_mbps = sent * 8 / 1_000_000
+            per_stream_targets = [None] * stream_count
         elif target_mbps <= 0:
-            sent = 0
             mode = "zero"
-            actual_mbps = 0.0
-            while time.perf_counter() < sec_end:
-                time.sleep(0.001)
+            per_stream_targets = [0] * stream_count
         else:
-            sent = send_limited(sock, target_mbps, sec_start, sec_end)
             mode = f"{target_mbps:.2f} Mbps"
-            actual_mbps = sent * 8 / 1_000_000
+            total_target_bytes = int(target_mbps * 1_000_000 / 8)
+            base, remainder = divmod(total_target_bytes, stream_count)
+            per_stream_targets = [base + (1 if i < remainder else 0) for i in range(stream_count)]
 
-        print(f"sec={sec:3d} target={mode:>12} sent={sent:12d} bytes actual={actual_mbps:8.2f} Mbps")
+        results = [0] * stream_count
+        errors = [None] * stream_count
+        threads = []
+        for i, sock in enumerate(sockets):
+            t = threading.Thread(
+                target=worker_send,
+                args=(i, sock, sec_end, per_stream_targets[i], results, errors),
+            )
+            t.start()
+            threads.append(t)
+
+        for t in threads:
+            t.join()
+
+        for err in errors:
+            if err is not None:
+                raise err
+
+        sent = sum(results)
+        actual_mbps = sent * 8 / 1_000_000
+        print(
+            f"sec={sec:3d} target={mode:>12} sent={sent:12d} bytes "
+            f"actual={actual_mbps:8.2f} Mbps streams={stream_count}"
+        )
 
 def main():
     parser = argparse.ArgumentParser(
@@ -124,33 +168,45 @@ def main():
         help="Local source interface/IP for outbound traffic (optional)",
     )
     parser.add_argument(
+        "--streams",
+        type=int,
+        default=DEFAULT_STREAMS,
+        help=f"Parallel TCP streams. Default: {DEFAULT_STREAMS}",
+    )
+    parser.add_argument(
         "--loop",
         type=parse_bool,
         default=False,
         help="Whether to continuously repeat the CSV profile (true/false). Default: false",
     )
     args = parser.parse_args()
+    if args.streams < 1:
+        parser.error("--streams must be >= 1")
 
     profile = load_profile(args.csv_path)
-
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+    sockets = create_connected_sockets(args)
+    try:
         if args.interface:
-            sock.bind((args.interface, 0))
             print(f"Using local interface {args.interface}")
-        sock.connect((args.host, args.port))
-        print(f"Connected to {args.host}:{args.port}")
+        print(f"Connected to {args.host}:{args.port} with streams={args.streams}")
 
         round_idx = 1
         while True:
             if args.loop:
                 print(f"Starting round #{round_idx}")
-            run_profile_once(sock, profile)
+            run_profile_once(sockets, profile)
             if not args.loop:
                 break
             round_idx += 1
 
-        sock.shutdown(socket.SHUT_WR)
         print("Done.")
+    finally:
+        for sock in sockets:
+            try:
+                sock.shutdown(socket.SHUT_WR)
+            except OSError:
+                pass
+            sock.close()
 
 if __name__ == "__main__":
     main()
