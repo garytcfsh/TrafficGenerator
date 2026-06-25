@@ -11,9 +11,9 @@ second,target_mbps
 2,40
 3,50
 4,60
-5,unlimited
-6,unlimited
-7,unlimited
+5,-1
+6,-1
+7,-1
 8,60
 9,50
 10,40
@@ -30,7 +30,7 @@ second,target_mbps
 - Read traffic profiles from CSV
 - Support per-second target bandwidth values
 - Support numeric Mbps values
-- Support `unlimited`
+- Support `-1` as unlimited
 - Support `0` Mbps
 - Use a client/server model
 - Measure actual throughput per second

@@ -21,9 +21,14 @@ def parse_bool(value: str):
 
 def parse_target(value: str):
     v = value.strip().lower()
-    if v in ("unlimited", "unlimit", "none", ""):
+    if v == "":
         return None
-    return float(v)
+    mbps = float(v)
+    if mbps == -1:
+        return None
+    if mbps < -1:
+        raise ValueError("target_mbps must be -1 or >= 0")
+    return mbps
 
 def load_profile(csv_path):
     profile = []

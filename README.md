@@ -8,6 +8,45 @@ This project is a minimal Python client/server traffic generator for CSV-driven 
 - `server.py`: receives traffic and prints per-second throughput
 - `requirements.md`: project requirements
 
+## CSV Format
+
+CSV must include this header:
+
+```csv
+second,target_mbps
+```
+
+Rules:
+- `second`: integer second index, starting from `1`
+- `target_mbps`: target bandwidth in Mbps
+- `target_mbps = -1`: unlimited traffic
+- `target_mbps = 0`: no traffic for that second
+- `target_mbps > 0`: limited to that Mbps value
+
+Example:
+
+```csv
+second,target_mbps
+1,30
+2,40
+3,50
+4,60
+5,-1
+6,-1
+7,-1
+8,60
+9,50
+10,40
+11,30
+12,20
+13,20
+14,20
+15,20
+16,10
+17,0
+18,0
+```
+
 ## Usage
 
 ### Start the server

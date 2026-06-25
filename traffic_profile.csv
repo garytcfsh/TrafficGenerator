@@ -3,9 +3,9 @@ second,target_mbps
 2,40
 3,50
 4,60
-5,unlimited
-6,unlimited
-7,unlimited
+5,-1
+6,-1
+7,-1
 8,60
 9,50
 10,40
