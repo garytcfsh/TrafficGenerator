@@ -6,6 +6,7 @@ from pathlib import Path
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 5001
+DEFAULT_INTERFACE = None
 CHUNK = 64 * 1024
 MAX_SEND_SPIN = 0.0
 
@@ -113,6 +114,11 @@ def main():
         help=f"Server TCP port. Default: {DEFAULT_PORT}",
     )
     parser.add_argument(
+        "--interface",
+        default=DEFAULT_INTERFACE,
+        help="Local source interface/IP for outbound traffic (optional)",
+    )
+    parser.add_argument(
         "--loop",
         type=parse_bool,
         default=False,
@@ -123,6 +129,9 @@ def main():
     profile = load_profile(args.csv_path)
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        if args.interface:
+            sock.bind((args.interface, 0))
+            print(f"Using local interface {args.interface}")
         sock.connect((args.host, args.port))
         print(f"Connected to {args.host}:{args.port}")
 
