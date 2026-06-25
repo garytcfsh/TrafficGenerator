@@ -13,3 +13,16 @@ This project is a minimal Python client/server traffic generator for CSV-driven 
 ### Start the server
 ```bash
 python server.py
+```
+
+### Run the client once
+```bash
+python client.py traffic_profile.csv
+```
+
+### Run the client in loop mode
+```bash
+python client.py traffic_profile.csv --loop true
+```
+
+Stop loop mode with `Ctrl+C`.

@@ -1,6 +1,6 @@
 import csv
+import argparse
 import socket
-import sys
 import time
 from pathlib import Path
 
@@ -8,6 +8,15 @@ HOST = "127.0.0.1"
 PORT = 5001
 CHUNK = 64 * 1024
 MAX_SEND_SPIN = 0.0
+
+
+def parse_bool(value: str):
+    v = value.strip().lower()
+    if v in ("1", "true", "t", "yes", "y", "on"):
+        return True
+    if v in ("0", "false", "f", "no", "n", "off"):
+        return False
+    raise argparse.ArgumentTypeError(f"Invalid boolean value: {value}")
 
 def parse_target(value: str):
     v = value.strip().lower()
@@ -59,43 +68,61 @@ def send_unlimited(sock, sec_end):
             time.sleep(MAX_SEND_SPIN)
     return sent
 
-def main():
-    if len(sys.argv) != 2:
-        print("Usage: python client.py traffic_profile.csv")
-        sys.exit(1)
 
-    csv_path = Path(sys.argv[1])
-    profile = load_profile(csv_path)
+def run_profile_once(sock, profile):
+    test_start = time.perf_counter()
+
+    for sec, target_mbps in profile:
+        sec_start = test_start + (sec - 1)
+        sec_end = test_start + sec
+
+        while time.perf_counter() < sec_start:
+            time.sleep(0.0005)
+
+        if target_mbps is None:
+            sent = send_unlimited(sock, sec_end)
+            mode = "unlimited"
+            actual_mbps = sent * 8 / 1_000_000
+        elif target_mbps <= 0:
+            sent = 0
+            mode = "zero"
+            actual_mbps = 0.0
+            while time.perf_counter() < sec_end:
+                time.sleep(0.001)
+        else:
+            sent = send_limited(sock, target_mbps, sec_start, sec_end)
+            mode = f"{target_mbps:.2f} Mbps"
+            actual_mbps = sent * 8 / 1_000_000
+
+        print(f"sec={sec:3d} target={mode:>12} sent={sent:12d} bytes actual={actual_mbps:8.2f} Mbps")
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Send traffic according to a CSV profile."
+    )
+    parser.add_argument("csv_path", type=Path, help="Path to traffic profile CSV")
+    parser.add_argument(
+        "--loop",
+        type=parse_bool,
+        default=False,
+        help="Whether to continuously repeat the CSV profile (true/false). Default: false",
+    )
+    args = parser.parse_args()
+
+    profile = load_profile(args.csv_path)
 
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.connect((HOST, PORT))
         print(f"Connected to {HOST}:{PORT}")
 
-        test_start = time.perf_counter()
-
-        for sec, target_mbps in profile:
-            sec_start = test_start + (sec - 1)
-            sec_end = test_start + sec
-
-            while time.perf_counter() < sec_start:
-                time.sleep(0.0005)
-
-            if target_mbps is None:
-                sent = send_unlimited(sock, sec_end)
-                mode = "unlimited"
-                actual_mbps = sent * 8 / 1_000_000
-            elif target_mbps <= 0:
-                sent = 0
-                mode = "zero"
-                actual_mbps = 0.0
-                while time.perf_counter() < sec_end:
-                    time.sleep(0.001)
-            else:
-                sent = send_limited(sock, target_mbps, sec_start, sec_end)
-                mode = f"{target_mbps:.2f} Mbps"
-                actual_mbps = sent * 8 / 1_000_000
-
-            print(f"sec={sec:3d} target={mode:>12} sent={sent:12d} bytes actual={actual_mbps:8.2f} Mbps")
+        round_idx = 1
+        while True:
+            if args.loop:
+                print(f"Starting round #{round_idx}")
+            run_profile_once(sock, profile)
+            if not args.loop:
+                break
+            round_idx += 1
 
         sock.shutdown(socket.SHUT_WR)
         print("Done.")
