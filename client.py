@@ -44,16 +44,26 @@ def load_profile(csv_path):
     profile.sort(key=lambda x: x[0])
     return profile
 
-def send_limited_bytes(sock, target_bytes, sec_end):
+def send_limited_bytes(sock, target_bytes, sec_start, sec_end):
     sent = 0
     payload = b"x" * CHUNK
+    interval = max(sec_end - sec_start, 1e-9)
 
     while sent < target_bytes:
-        if time.perf_counter() >= sec_end:
+        now = time.perf_counter()
+        if now >= sec_end:
             break
 
+        # Pace writes within the second so data is not burst-queued all at once.
+        elapsed = now - sec_start
+        allowed = int(target_bytes * (elapsed / interval))
+        budget = allowed - sent
+        if budget <= 0:
+            time.sleep(0.0005)
+            continue
+
         remain_bytes = target_bytes - sent
-        to_send = min(CHUNK, remain_bytes)
+        to_send = min(CHUNK, remain_bytes, budget)
         sock.sendall(payload[:to_send])
         sent += to_send
 
@@ -70,17 +80,17 @@ def send_unlimited(sock, sec_end):
     return sent
 
 
-def send_interval(sock, sec_end, target_bytes):
+def send_interval(sock, sec_start, sec_end, target_bytes):
     if target_bytes is None:
         return send_unlimited(sock, sec_end)
     if target_bytes <= 0:
         return 0
-    return send_limited_bytes(sock, target_bytes, sec_end)
+    return send_limited_bytes(sock, target_bytes, sec_start, sec_end)
 
 
-def worker_send(index, sock, sec_end, target_bytes, results, errors):
+def worker_send(index, sock, sec_start, sec_end, target_bytes, results, errors):
     try:
-        results[index] = send_interval(sock, sec_end, target_bytes)
+        results[index] = send_interval(sock, sec_start, sec_end, target_bytes)
     except Exception as exc:
         errors[index] = exc
 
@@ -127,7 +137,7 @@ def run_profile_once(sockets, profile):
         for i, sock in enumerate(sockets):
             t = threading.Thread(
                 target=worker_send,
-                args=(i, sock, sec_end, per_stream_targets[i], results, errors),
+                args=(i, sock, sec_start, sec_end, per_stream_targets[i], results, errors),
             )
             t.start()
             threads.append(t)
